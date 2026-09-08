@@ -9,6 +9,8 @@ import faiss
 from pathlib import Path
 from sentence_transformers import SentenceTransformer
 
+from src.tokenizer import simple_tokenize
+
 faiss.omp_set_num_threads(1)
 
 INDEX_PATH = Path("data/catalog.faiss")
@@ -33,12 +35,12 @@ class HybridSearcher:
         return {idx: rank for rank, idx in enumerate(indices[0])}
 
     def _sparse_ranks(self, query: str, top_k: int) -> dict[int, int]:
-        tokenized_query = query.lower().split()
+        tokenized_query = simple_tokenize(query)
         scores = self.bm25.get_scores(tokenized_query)
         top_indices = scores.argsort()[::-1][:top_k]
         return {idx: rank for rank, idx in enumerate(top_indices)}
 
-    def search(self, query: str, top_k: int = 10, candidate_pool: int = 50):
+    def search(self, query: str, top_k: int = 10, candidate_pool: int = 75):
         dense_ranks = self._dense_ranks(query, candidate_pool)
         sparse_ranks = self._sparse_ranks(query, candidate_pool)
 

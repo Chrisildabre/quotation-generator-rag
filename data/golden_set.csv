@@ -1,0 +1,41 @@
+query,correct_item_no,brand_mentioned,notes
+Need a couple of Fevistik Super Glue Stick 15G please,100207020012,True,clear brand + size match
+Kangaro DP-500 paper punch for 22 sheets,100208010003,True,brand-named punch capacity
+Please send BOSCH dishwasher salt 1kg,10059264,True,exact brand product name
+Order 1 NOISE Air Buds Mini true wireless jet black,10058379,True,brand + full product description
+Camlin exam plastic scale 12 inch,100209010007,True,brand + size variant
+Workstore ST-1515 15gms glue stick,100207020066,True,house brand explicit
+Kores Glue Stick 15gms,100207020018,True,brand-named adhesive
+3M Scotch Glue Stick purple 8gm,100207020044,True,brand + color/size
+Kangaro DP-280 paper punch capacity 11 sheets,100208010001,True,brand + model capacity
+Cartini general purpose scissors premium large 200mm,100210010001,True,brand + size
+Maped universal 13cm scissors AA681710,100210010021,True,brand + model code
+Pilot hi-tech ink blue,100211010028,True,brand + color
+Camlin stamp pad plastic no 2 medium violet,100211020014,True,brand + size/color
+Faber Castell stamp pad violet small,100211020016,True,brand + size
+Ashoka stamp pad black medium,100211020028,True,brand + color/size
+"Looking for a 15g glue stick, any decent one",100207020012,False,generic glue stick size
+Need paper punch that can do about 20 sheets,100208010003,False,generic capacity description
+Dishwasher salt powder 1 kg please,10059264,False,generic cleaning product
+Truly wireless earbuds jet black,10058379,False,generic product type + color
+Plastic scale 12 inch for exams,100209010007,False,generic stationery size
+15 gram glue stick,100207020066,False,generic size match house brand
+Glue stick around 15 grams,100207020018,False,generic adhesive size
+Purple glue stick 8 grams,100207020044,False,generic color/size
+11 sheet capacity paper punch,100208010001,False,generic punch capacity
+Large 200mm general purpose scissors,100210010001,False,generic scissors size
+13cm scissors,100210010021,False,generic size description
+Blue hi-tech refill ink,100211010028,False,generic ink color
+Medium violet stamp pad,100211020014,False,generic pad size/color
+Small violet stamp pad,100211020016,False,generic size/color
+Black medium stamp pad,100211020028,False,generic color/size
+Prefer Kangaro if available but any 22-sheet punch is fine,100208010003,True,soft brand preference
+Fevistik preferred otherwise any 15g glue stick,100207020012,True,brand preference with fallback
+"Would like Bosch dishwasher salt if you stock it, else similar",10059264,True,conditional brand
+Noise buds mini preferred but any true wireless black ok,10058379,True,soft brand + alternative
+"Camlin scale 12 inch if possible, otherwise standard",100209010007,True,brand preference soft
+Need a laser printer toner cartridge black high yield,,False,should be flagged low-confidence / no match
+Order 50 units of A4 photo paper glossy 200gsm,,False,should be flagged low-confidence / no match
+Looking for ergonomic mesh office chair with lumbar support adjustable,,False,should be flagged low-confidence / no match
+Please supply industrial floor scrubber machine 20 inch,,False,should be flagged low-confidence / no match
+Want wireless mechanical keyboard RGB blue switches,,False,should be flagged low-confidence / no match

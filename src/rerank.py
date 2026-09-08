@@ -10,7 +10,7 @@ import torch
 torch.set_num_threads(1)
 CROSS_ENCODER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 HOUSE_BRAND = "WORKSTORE"
-HOUSE_BRAND_BOOST = 3.5  # additive boost to cross-encoder score; tune later via eval harness
+HOUSE_BRAND_BOOST = 0.0  # additive boost to cross-encoder score; tune later via eval harness
 
 class Reranker:
     def __init__(self):

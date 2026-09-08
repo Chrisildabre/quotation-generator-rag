@@ -1,0 +1,139 @@
+import os
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+os.environ["OMP_NUM_THREADS"] = "1"
+
+import pandas as pd
+from pathlib import Path
+
+from src.extract import extract_items
+from src.hybrid_search import HybridSearcher
+from src.rerank import Reranker
+
+METADATA_PATH = Path("data/catalog_metadata.csv")
+CONFIDENCE_THRESHOLD = 4.0  # placeholder; tune via eval harness in Phase 7
+
+class QuotationPipeline:
+    def __init__(self):
+        self.searcher = HybridSearcher()
+        self.reranker = Reranker()
+        self.catalog = pd.read_csv(METADATA_PATH)
+
+    def _lookup_pricing(self, item_no) -> dict:
+        row = self.catalog[self.catalog["Item No"] == item_no]
+        if row.empty:
+            return {}
+        row = row.iloc[0]
+        return {
+            "category": row.get("Category", ""),
+            "brand": row.get("Brand", ""),
+            "description": row.get("Item Description", ""),
+            "unit_cost": row.get("Unit Cost", None),
+            "b2b_selling_price": row.get("B2B Selling Price", None),
+        }
+
+    def _resolve_price(self, pricing: dict):
+        """Fallback chain: B2B Selling Price -> Unit Cost. Flags if both are missing/zero."""
+        for key in ("b2b_selling_price", "unit_cost"):
+            val = pricing.get(key)
+            if pd.notna(val) and val not in (0, 0.0):
+                return val, key
+        return None, None
+
+    def generate_quote(self, email_text: str) -> list[dict]:
+        extracted = extract_items(email_text)
+        quote_lines = []
+
+        for entry in extracted:
+            query = entry["item"]
+            quantity = entry["quantity"]
+            brand_mentioned = entry["brand_mentioned"]
+
+            candidates = self.searcher.search(query, top_k=15)
+
+            if not candidates:
+                quote_lines.append({
+                    "requested_item": query, "quantity": quantity,
+                    "status": "NO_MATCH_FOUND",
+                })
+                continue
+
+            top_matches = self.reranker.rerank(
+                query, candidates, top_k=1, brand_mentioned=brand_mentioned
+            )
+            best_match = top_matches[0]
+
+            if best_match["cross_encoder_score"] < CONFIDENCE_THRESHOLD:
+                quote_lines.append({
+                    "requested_item": query, "quantity": quantity,
+                    "status": "LOW_CONFIDENCE_NEEDS_REVIEW",
+                    "best_guess_item_no": best_match["item_no"],
+                    "best_guess_description": best_match["text"],
+                    "cross_encoder_score": best_match["cross_encoder_score"],
+                })
+                continue
+
+            pricing = self._lookup_pricing(best_match["item_no"])
+            unit_price, price_source = self._resolve_price(pricing)
+
+            quote_lines.append({
+                "requested_item": query,
+                "quantity": quantity,
+                "brand_mentioned": brand_mentioned,
+                "matched_item_no": best_match["item_no"],
+                "matched_description": pricing.get("description", best_match["text"]),
+                "matched_brand": pricing.get("brand", best_match.get("brand")),
+                "cross_encoder_score": best_match["cross_encoder_score"],
+                "unit_price": unit_price,
+                "price_source": price_source,
+                "total_price": round(unit_price * quantity, 2) if unit_price else None,
+                "status": "MATCHED" if unit_price else "MATCHED_NO_PRICE",
+            })
+
+        return quote_lines
+
+
+def quote_to_dataframe(quote_lines: list[dict]) -> pd.DataFrame:
+    """Table view of the quote — one row per line item."""
+    rows = []
+    for line in quote_lines:
+        rows.append({
+            "Requested Item": line["requested_item"],
+            "Qty": line["quantity"],
+            "Status": line["status"],
+            "Matched Item No": line.get("matched_item_no", line.get("best_guess_item_no", "")),
+            "Matched Description": line.get("matched_description", line.get("best_guess_description", "")),
+            "Brand": line.get("matched_brand", ""),
+            "Confidence": line.get("cross_encoder_score", ""),
+            "Unit Price": line.get("unit_price", ""),
+            "Price Source": line.get("price_source", ""),
+            "Total": line.get("total_price", ""),
+        })
+    return pd.DataFrame(rows)
+
+
+if __name__ == "__main__":
+    test_email = """
+    Hi, we need the following for our new office:
+    - 5 office chairs
+    - 3 Fevistik glue sticks
+    - 2 Polaris hoodies in black, size L
+    - 10 A4 notebooks (VJ Interior brand if available)
+    """
+
+    pipeline = QuotationPipeline()
+    quote = pipeline.generate_quote(test_email)
+
+    df = quote_to_dataframe(quote)
+    pd.set_option("display.max_colwidth", 40)
+    print(df.to_string(index=False))
+
+    matched_total = sum(
+        line["total_price"] for line in quote
+        if line["status"] == "MATCHED" and line["total_price"]
+    )
+    print(f"\nGRAND TOTAL (matched, priced items only): {round(matched_total, 2)}")
+
+    needs_review = [l for l in quote if l["status"] != "MATCHED"]
+    if needs_review:
+        print(f"\n⚠ {len(needs_review)} line(s) need manual review before sending this quote.")

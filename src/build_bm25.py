@@ -3,15 +3,14 @@ import pickle
 from pathlib import Path
 from rank_bm25 import BM25Okapi
 
+from src.tokenizer import simple_tokenize
+
 METADATA_PATH = Path("data/catalog_metadata.csv")
 BM25_PATH = Path("data/bm25_index.pkl")
 
-def simple_tokenize(text: str) -> list[str]:
-    return text.lower().split()
-
 def main():
     df = pd.read_csv(METADATA_PATH)
-    tokenized_corpus = [simple_tokenize(str(t)) for t in df["text"]]
+    tokenized_corpus = [simple_tokenize(t) for t in df["text"]]
 
     bm25 = BM25Okapi(tokenized_corpus)
 
