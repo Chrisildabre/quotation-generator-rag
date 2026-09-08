@@ -1,8 +1,15 @@
+import os
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+os.environ["OMP_NUM_THREADS"] = "1"
+
 import pandas as pd
 import pickle
 import faiss
 from pathlib import Path
 from sentence_transformers import SentenceTransformer
+
+faiss.omp_set_num_threads(1)
 
 INDEX_PATH = Path("data/catalog.faiss")
 METADATA_PATH = Path("data/catalog_metadata.csv")
@@ -54,6 +61,7 @@ class HybridSearcher:
             results.append({
                 "item_no": row["Item No"],
                 "text": row["text"],
+                "brand": row["Brand"],
                 "rrf_score": round(score, 4),
             })
         return results
