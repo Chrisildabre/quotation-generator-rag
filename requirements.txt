@@ -1,0 +1,9 @@
+pandas<3
+numpy<2
+openpyxl
+sentence-transformers==3.0.1
+faiss-cpu
+rank-bm25
+fastapi
+uvicorn
+python-dotenv
