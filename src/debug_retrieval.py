@@ -18,7 +18,7 @@ for _, row in golden.iterrows():
 
     
 
-    candidates = searcher.search(row["query"], top_k=15)
+    candidates = searcher.search(row["query"], top_k=25)
     retrieved_ids = [c["item_no"] for c in candidates]
     hit = row["correct_item_no"] in retrieved_ids
     if not hit:
@@ -26,4 +26,6 @@ for _, row in golden.iterrows():
         # print(f"  expected: {row['correct_item_no']}")
         # print(f"  got top5: {retrieved_ids}")
         print(f"\nSTILL MISSING even in top-15: '{row['query']}'")
+    else:
+        print("all hit")
         

@@ -97,7 +97,7 @@ def evaluate_end_to_end(confidence_threshold: float, verbose: bool = False):
 
     for _, row in golden.iterrows():
         brand_mentioned = bool(row["brand_mentioned"])
-        candidates = searcher.search(row["query"], top_k=15)
+        candidates = searcher.search(row["query"], top_k=25)
         top = reranker.rerank(row["query"], candidates, top_k=1, brand_mentioned=brand_mentioned)
         best = top[0]
 

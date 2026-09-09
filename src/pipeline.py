@@ -65,7 +65,7 @@ class QuotationPipeline:
             quantity = entry["quantity"]
             brand_mentioned = entry["brand_mentioned"]
 
-            candidates = self.searcher.search(query, top_k=15)
+            candidates = self.searcher.search(query, top_k=25)
 
             if not candidates:
                 quote_lines.append(_sanitize_dict({
