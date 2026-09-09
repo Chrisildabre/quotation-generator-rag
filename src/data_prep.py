@@ -1,10 +1,13 @@
+
 # import pandas as pd
 # from pathlib import Path
+# from src.attribute_extract import extract_attribute
+
+
 
 # RAW_PATH = Path("data/Item_Master_Index.xlsx")
 # OUT_PATH = Path("data/processed_catalog.csv")
 
-# # Only the columns we actually need for retrieval + pricing
 # COLUMNS_TO_KEEP = [
 #     "Item No",
 #     "Category",
@@ -17,15 +20,15 @@
 #     "B2B Selling Price",
 # ]
 
-# def build_text_field(row: pd.Series) -> str:
+# def build_description_text(row: pd.Series) -> str:
 #     """
-#     The field that gets embedded for retrieval.
-#     Keeping this in one place (instead of scattered across notebooks)
-#     so we can A/B test different combinations later.
+#     Only the item's own brand + description drive matching now.
+#     Category/Sub Category were diluting near-duplicate distinctions
+#     (color, size, weight) with shared boilerplate text repeated across
+#     hundreds of unrelated products. They remain in the CSV as separate
+#     columns for filtering later, just not embedded/tokenized for matching.
 #     """
 #     parts = [
-#         str(row.get("Category", "")),
-#         str(row.get("Sub Category", "")),
 #         str(row.get("Brand", "")),
 #         str(row.get("Item Description", "")),
 #     ]
@@ -35,10 +38,16 @@
 #     df = pd.read_excel(RAW_PATH, sheet_name="Dump")
 #     df = df[COLUMNS_TO_KEEP].copy()
 
-#     # Drop rows with no description — nothing to embed or quote
 #     df = df.dropna(subset=["Item Description"])
+    
 
-#     df["text"] = df.apply(build_text_field, axis=1)
+#     # Fix known typo in source catalog data before it gets embedded/tokenized
+#     df["Item Description"] = df["Item Description"].str.replace(
+#         "Caapacity", "Capacity", case=False, regex=False
+#     )
+
+
+#     df["text"] = df.apply(build_description_text, axis=1)
 
 #     df.to_csv(OUT_PATH, index=False)
 #     print(f"Processed {len(df)} items -> {OUT_PATH}")
@@ -49,8 +58,11 @@
 
 
 
+
 import pandas as pd
 from pathlib import Path
+
+from src.attribute_extract import extract_attribute
 
 RAW_PATH = Path("data/Item_Master_Index.xlsx")
 OUT_PATH = Path("data/processed_catalog.csv")
@@ -69,7 +81,7 @@ COLUMNS_TO_KEEP = [
 
 def build_description_text(row: pd.Series) -> str:
     """
-    Only the item's own brand + description drive matching now.
+    Only the item's own brand + description drive matching.
     Category/Sub Category were diluting near-duplicate distinctions
     (color, size, weight) with shared boilerplate text repeated across
     hundreds of unrelated products. They remain in the CSV as separate
@@ -94,9 +106,13 @@ def main():
 
     df["text"] = df.apply(build_description_text, axis=1)
 
+    # Extract numeric attribute (weight, size, volume, etc.) for disambiguating
+    # near-identical SKUs that differ only by a number+unit (e.g. "15g" vs "22g")
+    df["attribute"] = df["Item Description"].apply(extract_attribute)
+
     df.to_csv(OUT_PATH, index=False)
     print(f"Processed {len(df)} items -> {OUT_PATH}")
-    print(df[["Item No", "text"]].head(5))
+    print(df[["Item No", "text", "attribute"]].head(5))
 
 if __name__ == "__main__":
     main()

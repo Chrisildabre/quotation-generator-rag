@@ -1,4 +1,5 @@
 import os
+import numpy as np
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 os.environ["OMP_NUM_THREADS"] = "1"
@@ -12,6 +13,21 @@ from src.rerank import Reranker
 
 METADATA_PATH = Path("data/catalog_metadata.csv")
 CONFIDENCE_THRESHOLD = 4.0  # placeholder; tune via eval harness in Phase 7
+
+# in src/pipeline.py
+
+def _to_native(value):
+    """Convert numpy/pandas scalar types to native Python types for JSON serialization."""
+    if pd.isna(value):
+        return None
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (np.floating,)):
+        return float(value)
+    return value
+
+def _sanitize_dict(d: dict) -> dict:
+    return {k: _to_native(v) for k, v in d.items()}
 
 class QuotationPipeline:
     def __init__(self):
@@ -52,10 +68,10 @@ class QuotationPipeline:
             candidates = self.searcher.search(query, top_k=15)
 
             if not candidates:
-                quote_lines.append({
+                quote_lines.append(_sanitize_dict({
                     "requested_item": query, "quantity": quantity,
                     "status": "NO_MATCH_FOUND",
-                })
+                }))
                 continue
 
             top_matches = self.reranker.rerank(
@@ -64,19 +80,19 @@ class QuotationPipeline:
             best_match = top_matches[0]
 
             if best_match["cross_encoder_score"] < CONFIDENCE_THRESHOLD:
-                quote_lines.append({
+                quote_lines.append(_sanitize_dict({
                     "requested_item": query, "quantity": quantity,
                     "status": "LOW_CONFIDENCE_NEEDS_REVIEW",
                     "best_guess_item_no": best_match["item_no"],
                     "best_guess_description": best_match["text"],
                     "cross_encoder_score": best_match["cross_encoder_score"],
-                })
+                }))
                 continue
 
             pricing = self._lookup_pricing(best_match["item_no"])
             unit_price, price_source = self._resolve_price(pricing)
 
-            quote_lines.append({
+            quote_lines.append(_sanitize_dict({
                 "requested_item": query,
                 "quantity": quantity,
                 "brand_mentioned": brand_mentioned,
@@ -88,7 +104,7 @@ class QuotationPipeline:
                 "price_source": price_source,
                 "total_price": round(unit_price * quantity, 2) if unit_price else None,
                 "status": "MATCHED" if unit_price else "MATCHED_NO_PRICE",
-            })
+            }))
 
         return quote_lines
 

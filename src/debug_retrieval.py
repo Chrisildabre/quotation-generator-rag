@@ -14,10 +14,16 @@ searcher = HybridSearcher()
 for _, row in golden.iterrows():
     if pd.isna(row["correct_item_no"]):
         continue
-    candidates = searcher.search(row["query"], top_k=5)
+    # src/debug_retrieval.py — change top_k from 5 to 15 for this check
+
+    
+
+    candidates = searcher.search(row["query"], top_k=15)
     retrieved_ids = [c["item_no"] for c in candidates]
     hit = row["correct_item_no"] in retrieved_ids
     if not hit:
-        print(f"\nMISS: '{row['query']}' (brand_mentioned={row['brand_mentioned']})")
-        print(f"  expected: {row['correct_item_no']}")
-        print(f"  got top5: {retrieved_ids}")
+        # print(f"\nMISS: '{row['query']}' (brand_mentioned={row['brand_mentioned']})")
+        # print(f"  expected: {row['correct_item_no']}")
+        # print(f"  got top5: {retrieved_ids}")
+        print(f"\nSTILL MISSING even in top-15: '{row['query']}'")
+        
