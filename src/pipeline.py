@@ -1,5 +1,6 @@
 import os
 import numpy as np
+from src.schemas import Quote, QuoteLineItem, QuoteLineStatus
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 os.environ["OMP_NUM_THREADS"] = "1"
@@ -12,7 +13,7 @@ from src.hybrid_search import HybridSearcher
 from src.rerank import Reranker
 
 METADATA_PATH = Path("data/catalog_metadata.csv")
-CONFIDENCE_THRESHOLD = 4.0  # placeholder; tune via eval harness in Phase 7
+CONFIDENCE_THRESHOLD = 5.0  # placeholder; tune via eval harness in Phase 7
 
 # in src/pipeline.py
 
@@ -56,9 +57,65 @@ class QuotationPipeline:
                 return val, key
         return None, None
 
-    def generate_quote(self, email_text: str) -> list[dict]:
+    # def generate_quote(self, email_text: str) -> list[dict]:
+    #     extracted = extract_items(email_text)
+    #     quote_lines = []
+
+    #     for entry in extracted:
+    #         query = entry["item"]
+    #         quantity = entry["quantity"]
+    #         brand_mentioned = entry["brand_mentioned"]
+
+    #         candidates = self.searcher.search(query, top_k=25)
+
+    #         if not candidates:
+    #             quote_lines.append(_sanitize_dict({
+    #                 "requested_item": query, "quantity": quantity,
+    #                 "status": "NO_MATCH_FOUND",
+    #             }))
+    #             continue
+
+    #         top_matches = self.reranker.rerank(
+    #             query, candidates, top_k=1, brand_mentioned=brand_mentioned
+    #         )
+    #         best_match = top_matches[0]
+
+    #         if best_match["cross_encoder_score"] < CONFIDENCE_THRESHOLD:
+    #             quote_lines.append(_sanitize_dict({
+    #                 "requested_item": query, "quantity": quantity,
+    #                 "status": "LOW_CONFIDENCE_NEEDS_REVIEW",
+    #                 "best_guess_item_no": best_match["item_no"],
+    #                 "best_guess_description": best_match["text"],
+    #                 "cross_encoder_score": best_match["cross_encoder_score"],
+    #             }))
+    #             continue
+
+    #         pricing = self._lookup_pricing(best_match["item_no"])
+    #         unit_price, price_source = self._resolve_price(pricing)
+
+    #         quote_lines.append(_sanitize_dict({
+    #             "requested_item": query,
+    #             "quantity": quantity,
+    #             "brand_mentioned": brand_mentioned,
+    #             "matched_item_no": best_match["item_no"],
+    #             "matched_description": pricing.get("description", best_match["text"]),
+    #             "matched_brand": pricing.get("brand", best_match.get("brand")),
+    #             "cross_encoder_score": best_match["cross_encoder_score"],
+    #             "unit_price": unit_price,
+    #             "price_source": price_source,
+    #             "total_price": round(unit_price * quantity, 2) if unit_price else None,
+    #             "status": "MATCHED" if unit_price else "MATCHED_NO_PRICE",
+    #         }))
+
+    #     return quote_lines
+
+    
+
+# inside QuotationPipeline.generate_quote(...), replace the dict-building with:
+
+    def generate_quote(self, email_text: str, customer_email: str = None) -> Quote:
         extracted = extract_items(email_text)
-        quote_lines = []
+        line_items = []
 
         for entry in extracted:
             query = entry["item"]
@@ -68,62 +125,63 @@ class QuotationPipeline:
             candidates = self.searcher.search(query, top_k=25)
 
             if not candidates:
-                quote_lines.append(_sanitize_dict({
-                    "requested_item": query, "quantity": quantity,
-                    "status": "NO_MATCH_FOUND",
-                }))
+                line_items.append(QuoteLineItem(
+                    requested_item=query,
+                    quantity=quantity,
+                    status=QuoteLineStatus.NO_MATCH_FOUND,
+                ))
                 continue
 
-            top_matches = self.reranker.rerank(
-                query, candidates, top_k=1, brand_mentioned=brand_mentioned
-            )
+            top_matches = self.reranker.rerank(query, candidates, top_k=1, brand_mentioned=brand_mentioned)
             best_match = top_matches[0]
 
             if best_match["cross_encoder_score"] < CONFIDENCE_THRESHOLD:
-                quote_lines.append(_sanitize_dict({
-                    "requested_item": query, "quantity": quantity,
-                    "status": "LOW_CONFIDENCE_NEEDS_REVIEW",
-                    "best_guess_item_no": best_match["item_no"],
-                    "best_guess_description": best_match["text"],
-                    "cross_encoder_score": best_match["cross_encoder_score"],
-                }))
+                line_items.append(QuoteLineItem(
+                    requested_item=query,
+                    quantity=quantity,
+                    status=QuoteLineStatus.LOW_CONFIDENCE_NEEDS_REVIEW,
+                    best_guess_item_no=int(best_match["item_no"]),
+                    best_guess_description=best_match["text"],
+                    cross_encoder_score=best_match["cross_encoder_score"],
+                ))
                 continue
 
             pricing = self._lookup_pricing(best_match["item_no"])
             unit_price, price_source = self._resolve_price(pricing)
 
-            quote_lines.append(_sanitize_dict({
-                "requested_item": query,
-                "quantity": quantity,
-                "brand_mentioned": brand_mentioned,
-                "matched_item_no": best_match["item_no"],
-                "matched_description": pricing.get("description", best_match["text"]),
-                "matched_brand": pricing.get("brand", best_match.get("brand")),
-                "cross_encoder_score": best_match["cross_encoder_score"],
-                "unit_price": unit_price,
-                "price_source": price_source,
-                "total_price": round(unit_price * quantity, 2) if unit_price else None,
-                "status": "MATCHED" if unit_price else "MATCHED_NO_PRICE",
-            }))
+            line_items.append(QuoteLineItem(
+                requested_item=query,
+                quantity=quantity,
+                brand_mentioned=brand_mentioned,
+                matched_item_no=int(best_match["item_no"]),
+                matched_description=pricing.get("description", best_match["text"]),
+                matched_brand=pricing.get("brand", best_match.get("brand")),
+                cross_encoder_score=best_match["cross_encoder_score"],
+                unit_price=unit_price,
+                price_source=price_source,
+                total_price=round(unit_price * quantity, 2) if unit_price else None,
+                status=QuoteLineStatus.MATCHED if unit_price else QuoteLineStatus.MATCHED_NO_PRICE,
+            ))
 
-        return quote_lines
+        quote = Quote(customer_email=customer_email, line_items=line_items)
+        return quote.compute_totals()
 
 
-def quote_to_dataframe(quote_lines: list[dict]) -> pd.DataFrame:
+def quote_to_dataframe(quote: Quote) -> pd.DataFrame:
     """Table view of the quote — one row per line item."""
     rows = []
-    for line in quote_lines:
+    for line in quote.line_items:
         rows.append({
-            "Requested Item": line["requested_item"],
-            "Qty": line["quantity"],
-            "Status": line["status"],
-            "Matched Item No": line.get("matched_item_no", line.get("best_guess_item_no", "")),
-            "Matched Description": line.get("matched_description", line.get("best_guess_description", "")),
-            "Brand": line.get("matched_brand", ""),
-            "Confidence": line.get("cross_encoder_score", ""),
-            "Unit Price": line.get("unit_price", ""),
-            "Price Source": line.get("price_source", ""),
-            "Total": line.get("total_price", ""),
+            "Requested Item": line.requested_item,
+            "Qty": line.quantity,
+            "Status": line.status.value,
+            "Matched Item No": line.matched_item_no or line.best_guess_item_no or "",
+            "Matched Description": line.matched_description or line.best_guess_description or "",
+            "Brand": line.matched_brand or "",
+            "Confidence": line.cross_encoder_score or "",
+            "Unit Price": line.unit_price or "",
+            "Price Source": line.price_source or "",
+            "Total": line.total_price or "",
         })
     return pd.DataFrame(rows)
 
@@ -144,12 +202,8 @@ if __name__ == "__main__":
     pd.set_option("display.max_colwidth", 40)
     print(df.to_string(index=False))
 
-    matched_total = sum(
-        line["total_price"] for line in quote
-        if line["status"] == "MATCHED" and line["total_price"]
-    )
-    print(f"\nGRAND TOTAL (matched, priced items only): {round(matched_total, 2)}")
+    print(f"\nGRAND TOTAL (matched, priced items only): {quote.grand_total}")
 
-    needs_review = [l for l in quote if l["status"] != "MATCHED"]
+    needs_review = [l for l in quote.line_items if l.status != "MATCHED"]
     if needs_review:
         print(f"\n⚠ {len(needs_review)} line(s) need manual review before sending this quote.")

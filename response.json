@@ -1,1 +1,1 @@
-{"statusCode": 200, "body": "{\"quote_lines\":[{\"requested_item\":\"Fevistik glue sticks\",\"quantity\":3,\"brand_mentioned\":true,\"matched_item_no\":100207020013,\"matched_description\":\"Fevistik Super Glue Stick, 22 g\",\"matched_brand\":\"FEVISTIK\",\"cross_encoder_score\":8.8241,\"unit_price\":25.32,\"price_source\":\"unit_cost\",\"total_price\":75.96,\"status\":\"MATCHED\"}]}", "headers": {"content-length": "323", "content-type": "application/json", "vary": "Origin"}, "isBase64Encoded": false}
+{"statusCode": 200, "body": "Email check complete"}

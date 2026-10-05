@@ -58,8 +58,8 @@ def run():
             print("Skipped: no items extracted, not treating as an order.")
             continue
 
-        quote_lines = pipeline.generate_quote(email["body"])
-        reply_body = format_quote_as_email(quote_lines)
+        quote = pipeline.generate_quote(email["body"])
+        reply_body = format_quote_as_email(quote)
 
         sender_address = extract_sender_email(email["sender"])
         if is_unreplyable_address(sender_address):
