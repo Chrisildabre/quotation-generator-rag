@@ -7,6 +7,8 @@ import re
 from src.gmail_reader import get_unread_order_emails, get_gmail_service
 from src.gmail_sender import send_email_reply
 from src.pipeline import QuotationPipeline
+from src.router import classify_email
+from src.customer_history import is_repeat_customer, get_past_orders, record_order
 from src.quote_formatter import format_quote_as_email
 
 def extract_sender_email(from_header: str) -> str:
@@ -51,6 +53,31 @@ def run():
             print("Skipped: looks like a notification/newsletter, not an order.")
             continue
 
+        sender_address = extract_sender_email(email["sender"])
+        if is_unreplyable_address(sender_address):
+            print(f"Skipped: {sender_address} looks like a no-reply address, cannot send there.")
+            continue
+
+        # NEW: classify before doing any extraction/retrieval work
+        classification = classify_email(email["body"])
+        print(f"Classification: {classification['category']} ({classification['reason']})")
+
+        if classification["category"] == "needs_clarification":
+            reply_body = (
+                f"Thanks for reaching out — could you clarify your order? "
+                f"({classification['reason']})\n\n"
+                f"Please include the specific items and quantities you'd like to order."
+            )
+            send_email_reply(
+                to_address=sender_address,
+                subject=email["subject"],
+                body_text=reply_body,
+            )
+            print(f"Clarification request sent to {sender_address}")
+            mark_as_read(service, email["id"])
+            print("Marked as read.")
+            continue
+
         # Extraction-based safety net: if the LLM finds nothing resembling
         # an order, don't send a quote reply at all.
         extracted = extract_items(email["body"])
@@ -58,19 +85,27 @@ def run():
             print("Skipped: no items extracted, not treating as an order.")
             continue
 
-        quote = pipeline.generate_quote(email["body"])
+        # NEW: check repeat-customer status before generating the quote
+        repeat = is_repeat_customer(sender_address)
+        if repeat:
+            print(f"Repeat customer detected: {sender_address}")
+
+        quote = pipeline.generate_quote(email["body"], customer_email=sender_address)
         reply_body = format_quote_as_email(quote)
 
-        sender_address = extract_sender_email(email["sender"])
-        if is_unreplyable_address(sender_address):
-            print(f"Skipped: {sender_address} looks like a no-reply address, cannot send there.")
-            continue
+        if repeat:
+            past = get_past_orders(sender_address)
+            reply_body += f"\n\n(Note: returning customer — {len(past)} prior order(s) on file.)"
+
         send_email_reply(
             to_address=sender_address,
             subject=email["subject"],
             body_text=reply_body,
         )
         print(f"Reply sent to {sender_address}")
+
+        # NEW: record this order for future repeat-customer detection
+        record_order(sender_address, email["body"])
 
         mark_as_read(service, email["id"])
         print("Marked as read.")
