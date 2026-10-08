@@ -1,6 +1,8 @@
 import os
 import numpy as np
 from src.schemas import Quote, QuoteLineItem, QuoteLineStatus
+from src.cost_router import TIER_1_MODEL, TIER_2_MODEL, simulate_openai_cost
+
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 os.environ["OMP_NUM_THREADS"] = "1"
@@ -57,64 +59,14 @@ class QuotationPipeline:
                 return val, key
         return None, None
 
-    # def generate_quote(self, email_text: str) -> list[dict]:
-    #     extracted = extract_items(email_text)
-    #     quote_lines = []
+   
 
-    #     for entry in extracted:
-    #         query = entry["item"]
-    #         quantity = entry["quantity"]
-    #         brand_mentioned = entry["brand_mentioned"]
-
-    #         candidates = self.searcher.search(query, top_k=25)
-
-    #         if not candidates:
-    #             quote_lines.append(_sanitize_dict({
-    #                 "requested_item": query, "quantity": quantity,
-    #                 "status": "NO_MATCH_FOUND",
-    #             }))
-    #             continue
-
-    #         top_matches = self.reranker.rerank(
-    #             query, candidates, top_k=1, brand_mentioned=brand_mentioned
-    #         )
-    #         best_match = top_matches[0]
-
-    #         if best_match["cross_encoder_score"] < CONFIDENCE_THRESHOLD:
-    #             quote_lines.append(_sanitize_dict({
-    #                 "requested_item": query, "quantity": quantity,
-    #                 "status": "LOW_CONFIDENCE_NEEDS_REVIEW",
-    #                 "best_guess_item_no": best_match["item_no"],
-    #                 "best_guess_description": best_match["text"],
-    #                 "cross_encoder_score": best_match["cross_encoder_score"],
-    #             }))
-    #             continue
-
-    #         pricing = self._lookup_pricing(best_match["item_no"])
-    #         unit_price, price_source = self._resolve_price(pricing)
-
-    #         quote_lines.append(_sanitize_dict({
-    #             "requested_item": query,
-    #             "quantity": quantity,
-    #             "brand_mentioned": brand_mentioned,
-    #             "matched_item_no": best_match["item_no"],
-    #             "matched_description": pricing.get("description", best_match["text"]),
-    #             "matched_brand": pricing.get("brand", best_match.get("brand")),
-    #             "cross_encoder_score": best_match["cross_encoder_score"],
-    #             "unit_price": unit_price,
-    #             "price_source": price_source,
-    #             "total_price": round(unit_price * quantity, 2) if unit_price else None,
-    #             "status": "MATCHED" if unit_price else "MATCHED_NO_PRICE",
-    #         }))
-
-    #     return quote_lines
-
-    
-
-# inside QuotationPipeline.generate_quote(...), replace the dict-building with:
-
+# inside generate_quote(), replace the extraction call and add escalation + cost tracking:
     def generate_quote(self, email_text: str, customer_email: str = None) -> Quote:
-        extracted = extract_items(email_text)
+        extracted, usage = extract_items(email_text, model=TIER_1_MODEL)
+        total_simulated_cost = simulate_openai_cost(usage["prompt_tokens"], usage["completion_tokens"])
+        tier_log = [{"stage": "initial_extraction", "model": TIER_1_MODEL, **usage}]
+
         line_items = []
 
         for entry in extracted:
@@ -125,46 +77,114 @@ class QuotationPipeline:
             candidates = self.searcher.search(query, top_k=25)
 
             if not candidates:
-                line_items.append(QuoteLineItem(
-                    requested_item=query,
-                    quantity=quantity,
-                    status=QuoteLineStatus.NO_MATCH_FOUND,
-                ))
+                line_items.append(QuoteLineItem(requested_item=query, quantity=quantity, status=QuoteLineStatus.NO_MATCH_FOUND))
                 continue
 
             top_matches = self.reranker.rerank(query, candidates, top_k=1, brand_mentioned=brand_mentioned)
             best_match = top_matches[0]
 
+            # ESCALATION: if confidence is low, try re-extracting just this item
+            # with the more capable tier-2 model, then retry retrieval.
             if best_match["cross_encoder_score"] < CONFIDENCE_THRESHOLD:
-                line_items.append(QuoteLineItem(
-                    requested_item=query,
-                    quantity=quantity,
-                    status=QuoteLineStatus.LOW_CONFIDENCE_NEEDS_REVIEW,
-                    best_guess_item_no=int(best_match["item_no"]),
-                    best_guess_description=best_match["text"],
-                    cross_encoder_score=best_match["cross_encoder_score"],
-                ))
-                continue
+                refined, escalation_usage = extract_items(
+                    f"Customer wrote: '{query}'. Expand this into a clearer, more specific product description.",
+                    model=TIER_2_MODEL,
+                )
+                total_simulated_cost += simulate_openai_cost(escalation_usage["prompt_tokens"], escalation_usage["completion_tokens"])
+                tier_log.append({"stage": "escalation_retry", "original_query": query, "model": TIER_2_MODEL, **escalation_usage})
+
+                if refined:
+                    retry_query = refined[0]["item"]
+                    retry_candidates = self.searcher.search(retry_query, top_k=25)
+                    if retry_candidates:
+                        retry_matches = self.reranker.rerank(retry_query, retry_candidates, top_k=1, brand_mentioned=brand_mentioned)
+                        if retry_matches[0]["cross_encoder_score"] > best_match["cross_encoder_score"]:
+                            best_match = retry_matches[0]  # only use the retry if it's actually better
+
+                if best_match["cross_encoder_score"] < CONFIDENCE_THRESHOLD:
+                    line_items.append(QuoteLineItem(
+                        requested_item=query, quantity=quantity, status=QuoteLineStatus.LOW_CONFIDENCE_NEEDS_REVIEW,
+                        best_guess_item_no=int(best_match["item_no"]), best_guess_description=best_match["text"],
+                        cross_encoder_score=best_match["cross_encoder_score"],
+                    ))
+                    continue
 
             pricing = self._lookup_pricing(best_match["item_no"])
             unit_price, price_source = self._resolve_price(pricing)
 
             line_items.append(QuoteLineItem(
-                requested_item=query,
-                quantity=quantity,
-                brand_mentioned=brand_mentioned,
-                matched_item_no=int(best_match["item_no"]),
-                matched_description=pricing.get("description", best_match["text"]),
-                matched_brand=pricing.get("brand", best_match.get("brand")),
-                cross_encoder_score=best_match["cross_encoder_score"],
-                unit_price=unit_price,
-                price_source=price_source,
+                requested_item=query, quantity=quantity, brand_mentioned=brand_mentioned,
+                matched_item_no=int(best_match["item_no"]), matched_description=pricing.get("description", best_match["text"]),
+                matched_brand=pricing.get("brand", best_match.get("brand")), cross_encoder_score=best_match["cross_encoder_score"],
+                unit_price=unit_price, price_source=price_source,
                 total_price=round(unit_price * quantity, 2) if unit_price else None,
                 status=QuoteLineStatus.MATCHED if unit_price else QuoteLineStatus.MATCHED_NO_PRICE,
             ))
 
         quote = Quote(customer_email=customer_email, line_items=line_items)
-        return quote.compute_totals()
+        quote = quote.compute_totals()
+
+        print(f"[cost-router] simulated OpenAI-equivalent cost: ${total_simulated_cost:.6f} | actual cost: $0.00 (free-tier Groq)")
+        print(f"[cost-router] tier usage: {tier_log}")
+
+        return quote
+
+    
+
+# # inside QuotationPipeline.generate_quote(...), replace the dict-building with:
+
+#     def generate_quote(self, email_text: str, customer_email: str = None) -> Quote:
+#         extracted = extract_items(email_text)
+#         line_items = []
+
+#         for entry in extracted:
+#             query = entry["item"]
+#             quantity = entry["quantity"]
+#             brand_mentioned = entry["brand_mentioned"]
+
+#             candidates = self.searcher.search(query, top_k=25)
+
+#             if not candidates:
+#                 line_items.append(QuoteLineItem(
+#                     requested_item=query,
+#                     quantity=quantity,
+#                     status=QuoteLineStatus.NO_MATCH_FOUND,
+#                 ))
+#                 continue
+
+#             top_matches = self.reranker.rerank(query, candidates, top_k=1, brand_mentioned=brand_mentioned)
+#             best_match = top_matches[0]
+
+#             if best_match["cross_encoder_score"] < CONFIDENCE_THRESHOLD:
+#                 line_items.append(QuoteLineItem(
+#                     requested_item=query,
+#                     quantity=quantity,
+#                     status=QuoteLineStatus.LOW_CONFIDENCE_NEEDS_REVIEW,
+#                     best_guess_item_no=int(best_match["item_no"]),
+#                     best_guess_description=best_match["text"],
+#                     cross_encoder_score=best_match["cross_encoder_score"],
+#                 ))
+#                 continue
+
+#             pricing = self._lookup_pricing(best_match["item_no"])
+#             unit_price, price_source = self._resolve_price(pricing)
+
+#             line_items.append(QuoteLineItem(
+#                 requested_item=query,
+#                 quantity=quantity,
+#                 brand_mentioned=brand_mentioned,
+#                 matched_item_no=int(best_match["item_no"]),
+#                 matched_description=pricing.get("description", best_match["text"]),
+#                 matched_brand=pricing.get("brand", best_match.get("brand")),
+#                 cross_encoder_score=best_match["cross_encoder_score"],
+#                 unit_price=unit_price,
+#                 price_source=price_source,
+#                 total_price=roudnd(unit_price * quantity, 2) if unit_price else None,
+#                 status=QuoteLineStatus.MATCHED if unit_price else QuoteLineStatus.MATCHED_NO_PRICE,
+#             ))
+
+#         quote = Quote(customer_email=customer_email, line_items=line_items)
+#         return quote.compute_totals()
 
 
 def quote_to_dataframe(quote: Quote) -> pd.DataFrame:

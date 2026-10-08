@@ -29,9 +29,37 @@ Email:
 {email_text}
 """
 
-def extract_items(email_text: str) -> list[dict]:
+# def extract_items(email_text: str) -> list[dict]:
+#     completion = client.chat.completions.create(
+#         model=MODEL_NAME,
+#         messages=[
+#             {"role": "system", "content": "You are a precise item extraction assistant. You only output valid JSON."},
+#             {"role": "user", "content": EXTRACTION_PROMPT.format(email_text=email_text)},
+#         ],
+#         temperature=0.1,
+#     )
+
+#     raw = completion.choices[0].message.content.strip()
+
+#     # Defensive cleanup: some models wrap JSON in markdown fences despite instructions not to
+#     if raw.startswith("```"):
+#         raw = raw.strip("`")
+#         raw = raw.replace("json", "", 1).strip()
+
+#     try:
+#         return json.loads(raw)
+#     except json.JSONDecodeError as e:
+#         raise ValueError(f"Model did not return valid JSON. Raw output:\n{raw}") from e
+
+
+
+def extract_items(email_text: str, model: str = None) -> tuple[list[dict], dict]:
+    """Returns (extracted_items, usage_info). usage_info has prompt_tokens,
+    completion_tokens, and model — used for cost-tier logging."""
+    model_to_use = model or MODEL_NAME
+
     completion = client.chat.completions.create(
-        model=MODEL_NAME,
+        model=model_to_use,
         messages=[
             {"role": "system", "content": "You are a precise item extraction assistant. You only output valid JSON."},
             {"role": "user", "content": EXTRACTION_PROMPT.format(email_text=email_text)},
@@ -40,17 +68,20 @@ def extract_items(email_text: str) -> list[dict]:
     )
 
     raw = completion.choices[0].message.content.strip()
-
-    # Defensive cleanup: some models wrap JSON in markdown fences despite instructions not to
     if raw.startswith("```"):
         raw = raw.strip("`")
         raw = raw.replace("json", "", 1).strip()
 
+    usage_info = {
+        "model": model_to_use,
+        "prompt_tokens": completion.usage.prompt_tokens,
+        "completion_tokens": completion.usage.completion_tokens,
+    }
+
     try:
-        return json.loads(raw)
+        return json.loads(raw), usage_info
     except json.JSONDecodeError as e:
         raise ValueError(f"Model did not return valid JSON. Raw output:\n{raw}") from e
-
 
 if __name__ == "__main__":
     test_email = """

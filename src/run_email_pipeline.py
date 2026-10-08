@@ -10,6 +10,9 @@ from src.pipeline import QuotationPipeline
 from src.router import classify_email
 from src.customer_history import is_repeat_customer, get_past_orders, record_order
 from src.quote_formatter import format_quote_as_email
+# run_email_pipeline.py
+from src.cost_router import TIER_1_MODEL
+
 
 def extract_sender_email(from_header: str) -> str:
     """'Chrisil Dabre <chrisildabre@gmail.com>' -> 'chrisildabre@gmail.com'"""
@@ -80,7 +83,7 @@ def run():
 
         # Extraction-based safety net: if the LLM finds nothing resembling
         # an order, don't send a quote reply at all.
-        extracted = extract_items(email["body"])
+        extracted, _ = extract_items(email["body"], model=TIER_1_MODEL)
         if not extracted:
             print("Skipped: no items extracted, not treating as an order.")
             continue

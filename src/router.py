@@ -4,11 +4,14 @@ os.environ["TOKENIZERS_PARALLELISM"] = "false"
 import json
 from dotenv import load_dotenv
 from groq import Groq
+from src.cost_router import TIER_1_MODEL
+
 
 load_dotenv()
 
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
-MODEL_NAME = "openai/gpt-oss-120b"
+# MODEL_NAME = "openai/gpt-oss-120b"
+MODEL_NAME = TIER_1_MODEL
 
 CLASSIFY_PROMPT = """You are classifying a customer email for a B2B stationery/office supplies order system.
 

@@ -46,23 +46,57 @@ function statusClass(status) {
   return "status-nomatch";
 }
 
-function renderResults(quoteLines) {
+// function renderResults(quote) {
+//   let html = "<table><thead><tr>" +
+//     "<th>Requested Item</th><th>Qty</th><th>Matched Product</th><th>Brand</th>" +
+//     "<th>Unit Price</th><th>Total</th><th>Status</th>" +
+//     "</tr></thead><tbody>";
+
+//   let grandTotal = 0;
+
+//   for (const line of quoteLines) {
+//     const desc = line.matched_description || line.best_guess_description || "—";
+//     const brand = line.matched_brand || "—";
+//     const price = line.unit_price != null ? line.unit_price.toFixed(2) : "—";
+//     const total = line.total_price != null ? line.total_price.toFixed(2) : "—";
+
+//     if (line.status === "MATCHED" && line.total_price) {
+//       grandTotal += line.total_price;
+//     }
+
+//     html += `<tr>
+//       <td>${line.requested_item}</td>
+//       <td>${line.quantity}</td>
+//       <td>${desc}</td>
+//       <td>${brand}</td>
+//       <td>${price}</td>
+//       <td>${total}</td>
+//       <td class="${statusClass(line.status)}">${line.status.replace(/_/g, " ")}</td>
+//     </tr>`;
+//   }
+
+//   html += "</tbody></table>";
+//   html += `<div id="total">Grand Total (matched, priced items only): ₹${grandTotal.toFixed(2)}</div>`;
+
+//   const needsReview = quoteLines.filter(l => l.status !== "MATCHED").length;
+//   if (needsReview > 0) {
+//     html += `<p style="color:#b8860b;">⚠ ${needsReview} line(s) need manual review before sending this quote.</p>`;
+//   }
+
+//   resultsDiv.innerHTML = html;
+// }
+
+function renderResults(quote) {
   let html = "<table><thead><tr>" +
     "<th>Requested Item</th><th>Qty</th><th>Matched Product</th><th>Brand</th>" +
     "<th>Unit Price</th><th>Total</th><th>Status</th>" +
     "</tr></thead><tbody>";
 
-  let grandTotal = 0;
-
-  for (const line of quoteLines) {
+  for (const line of quote.line_items) {
     const desc = line.matched_description || line.best_guess_description || "—";
     const brand = line.matched_brand || "—";
     const price = line.unit_price != null ? line.unit_price.toFixed(2) : "—";
     const total = line.total_price != null ? line.total_price.toFixed(2) : "—";
-
-    if (line.status === "MATCHED" && line.total_price) {
-      grandTotal += line.total_price;
-    }
 
     html += `<tr>
       <td>${line.requested_item}</td>
@@ -76,11 +110,11 @@ function renderResults(quoteLines) {
   }
 
   html += "</tbody></table>";
-  html += `<div id="total">Grand Total (matched, priced items only): ₹${grandTotal.toFixed(2)}</div>`;
+  html += `<div id="total">Grand Total (matched, priced items only): ₹${quote.grand_total.toFixed(2)}</div>`;
 
-  const needsReview = quoteLines.filter(l => l.status !== "MATCHED").length;
-  if (needsReview > 0) {
-    html += `<p style="color:#b8860b;">⚠ ${needsReview} line(s) need manual review before sending this quote.</p>`;
+  if (quote.requires_review) {
+    const needsReviewCount = quote.line_items.filter(l => l.status !== "MATCHED").length;
+    html += `<p style="color:#b8860b;">⚠ ${needsReviewCount} line(s) need manual review before sending this quote.</p>`;
   }
 
   resultsDiv.innerHTML = html;
@@ -107,7 +141,8 @@ btn.addEventListener("click", async () => {
     }
 
     const data = await response.json();
-    renderResults(data.quote_lines);
+    // renderResults(data.quote_lines);
+    renderResults(data)
   } catch (err) {
     errorDiv.textContent = "Error generating quote: " + err.message;
   } finally {
